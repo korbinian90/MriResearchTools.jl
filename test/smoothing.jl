@@ -27,4 +27,11 @@ ph1 = gaussiansmooth3d_phase(phase)
 ph2 = gaussiansmooth3d_phase(phase; weight=mag)
 @test ph1 != ph2
 
+# An invalid sigma is an error, but only in a dimension that is smoothed
+for sigma in (NaN, Inf, 1e30)
+    @test_throws ErrorException gaussiansmooth3d(mag, [5, 5, sigma])
+    @test gaussiansmooth3d(mag, [5, 5, sigma]; dims=1:2) == gaussiansmooth3d(mag, [5, 5, 0])
+    @test gaussiansmooth3d(mag[:,:,1:1], [5, 5, sigma]) == gaussiansmooth3d(mag[:,:,1:1], [5, 5, 5])
+end
+
 end
