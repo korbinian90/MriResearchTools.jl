@@ -41,4 +41,14 @@ grad(x) = mean(abs, diff(x; dims=1))
 inplace = copy(mag)
 makehomogeneous!(inplace; sigma)
 @test inplace ≈ corrected
+
+# Only the spatial voxel size is used, the header spacing of the echo dimension
+# can have any value.
+mag4D = Float32.(mag_nii)
+sens4D = getsensitivity(mag4D, [1, 1, 1])
+for echo_spacing in (0, 1, Inf, NaN)
+    @test isequal(getsensitivity(mag4D, [1, 1, 1, echo_spacing]), sens4D)
+end
+@test_throws ErrorException getsensitivity(mag4D, [0, 0, 0, 1])
+@test_throws ErrorException getsensitivity(mag4D, [1, 1, NaN, 1])
 end

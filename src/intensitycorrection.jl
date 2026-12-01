@@ -103,8 +103,9 @@ function getsensitivity(mag; sigma, nbox=15, nbox_smoother=8, mask=nothing)
 end
 
 # Default is 7mm, but a maximum of 10% FoV
+# Uses only spatial dimensions, as the header spacing of the echo dimension can be NaN
 function get_default_sigma_mm(mag, pixdim)
-    sigma_mm = zeros(min(ndims(mag), length(pixdim)))
+    sigma_mm = zeros(min(ndims(mag), length(pixdim), 3))
     for i in eachindex(sigma_mm)
         sigma_mm[i] = pixdim[i] * size(mag, i)
     end
