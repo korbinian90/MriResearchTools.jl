@@ -49,18 +49,19 @@ end
 # must hand the caller's value back, or every later FFT in the session runs threaded.
 using FFTW
 previous = FFTW.get_num_threads()
-FFTW.set_num_threads(1)
+count = Threads.nthreads() + 3 # never set by the unwraps, also not with one thread
+FFTW.set_num_threads(count)
 phase = 2π .* rand(16, 16, 8) .- π
 laplacianunwrap(phase)
-@test FFTW.get_num_threads() == 1
+@test FFTW.get_num_threads() == count
 laplacianunwrap_fft(phase)
-@test FFTW.get_num_threads() == 1
+@test FFTW.get_num_threads() == count
 # concurrent unwraps restore it too, and give the result of a single one
 results = Vector{Array{Float64,3}}(undef, 8)
 Threads.@threads for i in 1:8
     results[i] = laplacianunwrap(phase)
 end
-@test FFTW.get_num_threads() == 1
+@test FFTW.get_num_threads() == count
 @test all(r == results[1] for r in results)
 FFTW.set_num_threads(previous)
 end
