@@ -1,13 +1,14 @@
-@testitem "Test QSM integration" begin
-using Statistics
-
-# using QSM
+using MriResearchTools
 using QSM
+using Statistics
+using Test
+
+@testset "Test QSM integration" begin
 
 cd(@__DIR__)
 # Data
-fn_phase = "data/small/Phase.nii"
-fn_mag = "data/small/Mag.nii"
+fn_phase = "../data/small/Phase.nii"
+fn_mag = "../data/small/Mag.nii"
 phase_nii = readphase(fn_phase)
 mag_nii = readmag(fn_mag)
 TEs = 4:4:12
