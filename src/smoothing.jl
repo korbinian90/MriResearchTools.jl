@@ -59,7 +59,7 @@ function gaussiansmooth3d_phase(phase, sigma=[5,5,5]; weight=1, kwargs...)
     return angle.(complex.(phase_real, phase_imag))
 end
 
-function gaussiansmooth3d!(image, sigma=[5,5,5]; mask=nothing, nbox=ifelse(isnothing(mask), 3, 4), weight=nothing, dims=1:min(ndims(image),3), boxsizes=getboxsizes.(sigma, nbox))
+function gaussiansmooth3d!(image, sigma=[5,5,5]; mask=nothing, nbox=ifelse(isnothing(mask), 3, 4), weight=nothing, dims=1:min(ndims(image),3), boxsizes=getboxsizes(image, sigma, nbox, dims))
     if length(sigma) < length(dims) @error "Length of sigma and dims does not match!" end
     if length(boxsizes) < length(dims) || length(boxsizes[1]) != nbox @error "boxsizes has wrong size!" end
     if typeof(mask) != Nothing
@@ -107,19 +107,23 @@ end
 
 ## Calculate the filter sizes to achieve a given sigma
 
+# sigma can be invalid in dimensions that are not smoothed
+function getboxsizes(image, sigma, n, dims)
+    return [if d in dims && size(image, d) > 1 getboxsizes(sigma[d], n) else ones(Int, n) end for d in eachindex(sigma)]
+end
+
 function getboxsizes(sigma, n)
-    try
-        wideal = √( (12sigma^2 / n) + 1 )
-        wl::Int = round(wideal - (wideal + 1) % 2) # next lower odd integer
-        wu::Int = wl + 2
-
-        mideal = (12sigma^2 - n*wl.^2 - 4n*wl - 3n) / (-4wl - 4)
-        m = round(mideal)
-
-        [if i <= m wl else wu end for i in 1:n]
-    catch
-        zeros(Int, n)
+    wideal = √( (12sigma^2 / n) + 1 )
+    if !(wideal < typemax(Int32)) # also catches NaN
+        error("The smoothing sigma is $sigma voxels, check the voxel size")
     end
+    wl::Int = round(wideal - (wideal + 1) % 2) # next lower odd integer
+    wu::Int = wl + 2
+
+    mideal = (12sigma^2 - n*wl.^2 - 4n*wl - 3n) / (-4wl - 4)
+    m = round(mideal)
+
+    return [if i <= m wl else wu end for i in 1:n]
 end
 
 function checkboxsizes!(boxsizes, sz, dims)

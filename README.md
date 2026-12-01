@@ -1,5 +1,7 @@
 # MriResearchTools
 
+> **Research use only. Not a medical device. Not intended for diagnosis, treatment or clinical decisions.**
+
 [![Dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://korbinian90.github.io/MriResearchTools.jl/dev)
 [![Build Status](https://github.com/korbinian90/MriResearchTools.jl/workflows/CI/badge.svg)](https://github.com/korbinian90/MriResearchTools.jl/actions)
 [![Codecov](https://codecov.io/gh/korbinian90/MriResearchTools.jl/branch/master/graph/badge.svg)](https://codecov.io/gh/korbinian90/MriResearchTools.jl)
@@ -106,6 +108,8 @@ Pkg.add("QSM")
 ```
 
 Verified: with the pin, FFTW resolves to 1.8.1 and `using MriResearchTools, QSM` loads cleanly. Without it FFTW resolves to 1.10 and QSM fails to initialise as above.
+
+FFTW 1.8 does not precompile on Julia 1.13, so the QSM.jl backend needs Julia 1.12 or older.
 
 The TGV backend has no such constraint and works on any supported FFTW.
 
