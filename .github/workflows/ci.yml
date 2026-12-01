@@ -51,6 +51,23 @@ jobs:
       - uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
         with:
           files: lcov.info
+  qsm:
+    name: QSM.jl backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+      - uses: julia-actions/setup-julia@fa02766e078afaaf09b14210362cee14137e6a32 # v3.0.2
+        with:
+          # Julia 1.13 cannot load the FFTW version that QSM.jl needs, see
+          # test/qsm/Project.toml
+          version: 'lts'
+      - uses: julia-actions/cache@a7bed9df697e5d7309d68afe7542a87621a8b6c8 # v3.3.0
+      - run: julia --project=test/qsm -e 'using Pkg; Pkg.develop(path=pwd()); Pkg.instantiate()'
+      - run: julia --project=test/qsm --code-coverage=user test/qsm/runtests.jl
+      - uses: julia-actions/julia-processcoverage@03114f09f119417c3242a9fb6e0b722676aedf38 # v1
+      - uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
+        with:
+          files: lcov.info
   docs:
     name: Documentation
     runs-on: ubuntu-latest

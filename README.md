@@ -109,6 +109,8 @@ Pkg.add("QSM")
 
 Verified: with the pin, FFTW resolves to 1.8.1 and `using MriResearchTools, QSM` loads cleanly. Without it FFTW resolves to 1.10 and QSM fails to initialise as above.
 
+FFTW 1.8 does not precompile on Julia 1.13, so the QSM.jl backend needs Julia 1.12 or older.
+
 The TGV backend has no such constraint and works on any supported FFTW.
 
 </details>
