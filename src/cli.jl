@@ -28,11 +28,19 @@ struct Option
 end
 Option(long, short, help; nargs=:one) = Option(long, short, help, nargs)
 
+"""
+    Spec(program, version, options; description="")
+
+The command line of a tool. `--help` shows `description` between the usage and
+the options.
+"""
 struct Spec
     program::String
     version::String
     options::Vector{Option}
+    description::String
 end
+Spec(program, version, options; description="") = Spec(program, version, options, description)
 
 "The parsed command line: the values of every option that was given, by name without dashes."
 const Values = Dict{String,Vector{String}}
@@ -227,6 +235,7 @@ function help(spec::Spec)
     io = IOBuffer()
     items = join((usage_item(o) for o in spec.options), " ")
     print(io, wrap("usage: $(spec.program) $items [--version] [-h]", 80, "  ")[3:end], "\n\n")
+    isempty(spec.description) || print(io, wrap(spec.description, 80, ""), "\n\n")
     print(io, "optional arguments:\n")
     for o in spec.options
         item = help_item(o)
