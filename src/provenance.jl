@@ -71,6 +71,8 @@ end
 
 _label(key) = get(LABELS, key, string(key))
 
+const PACKAGE_VERSIONS = Dict{Module,String}()
+
 """
     register_version!(m::Module, version)
 
@@ -78,7 +80,6 @@ Record the version of package `m` for the provenance record, from the package's
 `__init__`. A compiled program cannot look a version up through module
 reflection, so each package announces its own.
 """
-const PACKAGE_VERSIONS = Dict{Module,String}()
 register_version!(m::Module, version) = (PACKAGE_VERSIONS[m] = string(version); nothing)
 
 # Reference text is written indented for readability in the source; strip that
