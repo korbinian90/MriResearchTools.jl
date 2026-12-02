@@ -110,14 +110,14 @@ end
 
 getm(TEs) = TEs[1] / (TEs[2] - TEs[1])
 getk(TEs) = (TEs[1] + TEs[3]) / TEs[2]
-isinteger_k(k) = abs(k - round(k)) < 0.01
+isinteger_k(k; atol=0.01) = abs(k - round(k)) < atol
 
 function artefact(I, TEs)
     k = getk(TEs)
     ϕ1 = getangle(I, 1)
     ϕ2 = getangle(I, 2)
     ϕ3 = getangle(I, 3)
-    if !isinteger_k(k) # k * ϕ2 wraps by whole turns only for an integer k
+    if !isinteger_k(k; atol=1e-6) # k * ϕ2 wraps by whole turns only for an integer k
         ϕ2 = romeo(ϕ2; mag=getmag(I, 2), correctglobal=true)
     end
     return  ϕ1 .+ ϕ3 .- k .* ϕ2
