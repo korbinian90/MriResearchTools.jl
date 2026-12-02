@@ -15,7 +15,8 @@ Perform MCPC-3D-S coil combination and phase offset removal on 4D (multi-echo) a
 ## Optional Keyword Arguments
 - `echoes`: only use the defined echoes. default: `echoes=[1,2]`
 - `sigma`: smoothing parameter for phase offsets. default: `sigma=[10,10,5]`
-- `bipolar_correction`: removes linear phase artefact. default: `bipolar_correction=false`
+- `bipolar_correction`: removes linear phase artefact. default: `bipolar_correction=false`.
+  Exact for echo times where `(TE1 + TE3) / TE2` is an integer, e.g. equally spaced echoes.
 - `po`: phase offsets are stored in this array. Can be used to retrieve phase offsets or work with memory mapping.
 
 # Examples
@@ -97,6 +98,9 @@ end
 ## Bipolar correction
 # see https://doi.org/10.34726/hss.2021.43447, page 53, 3.1.3 Bipolar Corrections
 function bipolar_correction!(image; TEs, sigma, mask)
+    if !isinteger_k(getk(TEs))
+        @warn "Bipolar correction: (TE1 + TE3) / TE2 = $(round(getk(TEs); digits=3)) is not an integer, so the correction can leave a constant phase offset per echo or fail. Equally spaced echoes avoid this." maxlog=1
+    end
     fG = artefact(image, TEs)
     fG .= gaussiansmooth3d_phase(fG, sigma; mask)
     romeo!(fG; mag=getmag(image, 1), correctglobal=true) # can be replaced by gradient-subtraction-unwrapping
@@ -106,14 +110,15 @@ end
 
 getm(TEs) = TEs[1] / (TEs[2] - TEs[1])
 getk(TEs) = (TEs[1] + TEs[3]) / TEs[2]
+isinteger_k(k; atol=0.01) = abs(k - round(k)) < atol
 
 function artefact(I, TEs)
     k = getk(TEs)
     ϕ1 = getangle(I, 1)
     ϕ2 = getangle(I, 2)
     ϕ3 = getangle(I, 3)
-    if abs(k - round(k)) < 0.01 # no unwrapping for integer k required
-        ϕ2 = romeo(ϕ2; mag=getmag(I, 2))
+    if !isinteger_k(k; atol=1e-6) # k * ϕ2 wraps by whole turns only for an integer k
+        ϕ2 = romeo(ϕ2; mag=getmag(I, 2), correctglobal=true)
     end
     return  ϕ1 .+ ϕ3 .- k .* ϕ2
 end
