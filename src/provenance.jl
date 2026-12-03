@@ -56,7 +56,7 @@ bug worth hearing about.
 function register_citation!(key::Symbol, text::AbstractString; notice=nothing, label=nothing)
     text = _dedent(text)
     if haskey(CITATIONS, key) && CITATIONS[key] != text
-        @warn "citation for :$key re-registered with different text; keeping the first" key
+        CLI.warn("citation for :$key re-registered with different text; keeping the first")
     else
         CITATIONS[key] = text
     end
@@ -225,9 +225,9 @@ function write_citations(dir, tool; cite, optional=Symbol[])
     known = filter(k -> haskey(CITATIONS, k), unique(cite))
     missing_keys = setdiff(unique(cite), known)
     if !isempty(missing_keys)
-        @warn """No citation is registered for $(join(missing_keys, ", ")), so it is missing from the record.
+        CLI.warn("""No citation is registered for $(join(missing_keys, ", ")), so it is missing from the record.
                  Each package registers the references for the methods it implements, so this means the
-                 owning package is either not loaded or too old to register it. Check its version.""" maxlog=1
+                 owning package is either not loaded or too old to register it. Check its version.""")
     end
     open(joinpath(dir, "citations_$tool.txt"), "w") do io
         println(io, "# Citations for the methods this run actually used.")
