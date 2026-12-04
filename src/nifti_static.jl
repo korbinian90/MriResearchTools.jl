@@ -190,7 +190,7 @@ Reads a NIfTI file into a `Float32` array with five dimensions, `(x, y, z, echo,
 channel)` with size 1 for the dimensions the file does not have, and returns it
 with the file header. The header scaling is applied to the data and cleared in
 the returned header, so the header describes the data and can be passed to
-[`savenii`](@ref) as it is. Unlike [`niread`](@ref), the element type of the
+[`savenii`](@ref) as it is. Unlike `niread`, the element type of the
 result does not depend on the file, which is what static compilation with
 `juliac --trim` requires.
 

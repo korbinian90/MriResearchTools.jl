@@ -40,6 +40,10 @@ h = CLI.help(spec)
 @test occursin("  -t, --echo-times ECHO-TIMES...\n", h)
 @test occursin("  --threshold THRESHOLD threshold\n", h)
 @test all(length(line) <= 80 for line in split(h, '\n'))
+described = CLI.Spec("tool", "1.2.3", spec.options; description="word "^20 * "end")
+h = CLI.help(described)
+@test occursin("\n\nword word", h) && occursin("word end\n\noptional arguments:\n", h)
+@test all(length(line) <= 80 for line in split(h, '\n'))
 
 @test CLI.format([2, 4, 6]) == "[2, 4, 6]"
 @test CLI.format([2.5]) == "[2.5]"
