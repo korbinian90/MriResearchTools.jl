@@ -15,9 +15,43 @@ end
 # array, 64 MB at 256^3.
 k(ϕw) = (pq = pqterm(size(ϕw)); 1 / 2π .* ∇⁻²(∇²_nw(ϕw, pq) - ∇²(ϕw, pq), pq))  # (1)
 
-∇²(x, pq=pqterm(size(x))) = -(2π)^ndims(x) / length(x) .* idct(pq .* dct(x))  # (2)
+∇²(x, pq=pqterm(size(x))) = -(2π)^ndims(x) / length(x) .* _idct(pq .* _dct(x))  # (2)
 
-∇⁻²(x, pq=pqterm(size(x))) = -length(x) / (2π)^ndims(x) .* idct(dct(x) ./ pq)  # (3)
+∇⁻²(x, pq=pqterm(size(x))) = -length(x) / (2π)^ndims(x) .* _idct(_dct(x) ./ pq)  # (3)
+
+# FFTW's unitary dct and idct over all dimensions, computed as FFTW.jl computes
+# them: the r2r transform, the overall normalization, and a factor on the first
+# slice along each dimension. FFTW.jl indexes those slices with a splatted vector
+# of ranges, which a compiled program cannot resolve. Every element gets the
+# same multiplications in the same order, so the results are identical.
+_dct(x::AbstractArray{<:Real}) = _dct(FFTW.fftwfloat(x))
+function _dct(x::StridedArray{T,N}) where {T<:FFTW.fftwReal,N}
+    region = ntuple(identity, Val(N))
+    y = FFTW.plan_r2r(x, FFTW.REDFT10, region) * x
+    y .*= _dct_normalization(x, region) # rmul! in FFTW.jl
+    return _scale_first_slices!(y, sqrt(0.5))
+end
+
+_idct(x::AbstractArray{<:Real}) = _idct(FFTW.fftwfloat(x))
+function _idct(x::StridedArray{T,N}) where {T<:FFTW.fftwReal,N}
+    region = ntuple(identity, Val(N))
+    x = copy(x) # scaled in place, as FFTW.jl's idct does on a copy
+    x .*= _dct_normalization(x, region)
+    _scale_first_slices!(x, sqrt(2.0))
+    return FFTW.plan_r2r(x, FFTW.REDFT01, region) * x
+end
+
+# multiplies the first slice along each dimension by c, one dimension after the other
+function _scale_first_slices!(y, c)
+    for I in CartesianIndices(y), d in 1:ndims(y)
+        if I[d] == 1
+            y[I] *= c
+        end
+    end
+    return y
+end
+
+_dct_normalization(x, region) = sqrt(0.5^length(region) * FFTW.AbstractFFTs.normalization(x, region))
 
 ∇²_nw(ϕw, pq=pqterm(size(ϕw))) = cos.(ϕw) .* ∇²(sin.(ϕw), pq) .- sin.(ϕw) .* ∇²(cos.(ϕw), pq)  # (in text)
 
@@ -66,30 +100,31 @@ function _laplacianunwrap_fft(ϕ, z_weight)
     return real.(ifft(fft(del_phase) .* del_inv))
 end
 
-# Build the DFT of a centred discrete Laplacian stencil. For ND, the
-# stencil has -2N at the centre and +1 at each of the 2N neighbours
-# (with z taps scaled by z_weight in 3D).
-function _laplacian_kspace_kernel(sz::NTuple{N,Int}, z_weight, T) where {N}
+# The DFT of the discrete Laplacian stencil: -2N at the origin and +1 at each of its
+# 2N neighbours (the z taps scaled by z_weight in 3D). The stencil is written with its
+# centre on the first element and the neighbours wrapped around, which is the array
+# ifftshift makes of a centred stencil; ifftshift itself does not compile statically.
+# The taps add up, so along a dimension of size 2 both neighbours fall on one element.
+# T as a type parameter, so that the element type is static in a compiled program.
+function _laplacian_kspace_kernel(sz::NTuple{N,Int}, z_weight, ::Type{T}) where {N,T}
     kernel = zeros(float(T), sz)
-    centre = ntuple(d -> (sz[d] ÷ 2) + 1, N)
-    # in-plane (and z if z_weight==1) taps
     if N == 2
-        kernel[centre...] = -4
-        kernel[centre[1]-1, centre[2]  ] = 1
-        kernel[centre[1]+1, centre[2]  ] = 1
-        kernel[centre[1],   centre[2]-1] = 1
-        kernel[centre[1],   centre[2]+1] = 1
+        kernel[1, 1] = -4
+        kernel[2, 1] += 1
+        kernel[sz[1], 1] += 1
+        kernel[1, 2] += 1
+        kernel[1, sz[2]] += 1
     elseif N == 3
         zw = float(z_weight)
-        kernel[centre...] = -(4 + 2 * zw)
-        kernel[centre[1]-1, centre[2],   centre[3]  ] = 1
-        kernel[centre[1]+1, centre[2],   centre[3]  ] = 1
-        kernel[centre[1],   centre[2]-1, centre[3]  ] = 1
-        kernel[centre[1],   centre[2]+1, centre[3]  ] = 1
-        kernel[centre[1],   centre[2],   centre[3]-1] = zw
-        kernel[centre[1],   centre[2],   centre[3]+1] = zw
+        kernel[1, 1, 1] = -(4 + 2 * zw)
+        kernel[2, 1, 1] += 1
+        kernel[sz[1], 1, 1] += 1
+        kernel[1, 2, 1] += 1
+        kernel[1, sz[2], 1] += 1
+        kernel[1, 1, 2] += zw
+        kernel[1, 1, sz[3]] += zw
     else
         error("laplacianunwrap_fft supports 2D or 3D arrays, got $(N)D")
     end
-    return fft(ifftshift(kernel))
+    return fft(kernel)
 end
