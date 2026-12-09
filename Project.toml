@@ -27,14 +27,6 @@ QuantitativeSusceptibilityMappingTGVExt = "QuantitativeSusceptibilityMappingTGV"
 
 [compat]
 DataStructures = "0.11 - 0.18, 0.19"
-# Deliberately not capped below 1.9, even though the QSM.jl backend needs it to
-# be: QSM 0.5.4 calls FFTW.libfftw3[], which throws from FFTW 1.9 on. A compat
-# entry cannot be scoped to a weakdep, so capping here caps every user. Measured
-# against the registry: of 473 packages depending on FFTW, 41 require newer than
-# 1.8 - KomaMRIBase among them - and capping made this the only package in
-# General accepting 1.8 but not 1.10. This package itself only uses
-# FFTW.set_num_threads and is unaffected either way. QSM.jl users pin FFTW in
-# their own environment instead; see the README.
 FFTW = "1.6"
 ImageFiltering = "0.7"
 Interpolations = "0.12 - 0.15, 0.16"
@@ -44,6 +36,6 @@ OffsetArrays = "1"
 PaddedViews = "0.5"
 QSM = "0.4 - 0.5"
 QuantitativeSusceptibilityMappingTGV = "0.2 - 0.5"
-ROMEO = "1.6"
+ROMEO = "1.6, 2"
 Statistics = "1"
 julia = "1.10"
