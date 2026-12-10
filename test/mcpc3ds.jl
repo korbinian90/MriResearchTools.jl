@@ -63,7 +63,7 @@ corrected_me = mcpc3ds_meepi(phase_me, mag_me; TEs=TEs)
 @test_broken all(isfinite, corrected_me)
 end
 @testitem "mcpc3ds bipolar correction with uneven echo times" begin
-using Statistics
+using Statistics, Logging
 # B0, a phase offset per channel and a bipolar artefact of opposite sign in odd and even echoes
 function bipolar_data(TEs; n=(48, 48, 16), ncha=4)
     x = [i for i in 1:n[1], j in 1:n[2], k in 1:n[3]]
@@ -90,4 +90,6 @@ function deviation(TEs)
 end
 @test all(deviation([4.0, 8.0, 12.0]) .< 0.25)
 @test_logs (:warn, r"not an integer") match_mode=:any @test all(deviation([4.0, 12.0, 16.0]) .< 0.25)
+@test_logs min_level=Logging.Warn @test all(deviation([4.0, 8.0, 12.015]) .< 0.25) # within 0.02 ms: no unwrap
+@test MriResearchTools.echo2_needs_unwrap([4.0, 8.0, 12.03])
 end
