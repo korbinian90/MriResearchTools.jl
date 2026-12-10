@@ -62,3 +62,34 @@ corrected_me = mcpc3ds_meepi(phase_me, mag_me; TEs=TEs)
 # When this is fixed, this test will fail and should be turned into a plain @test.
 @test_broken all(isfinite, corrected_me)
 end
+@testitem "mcpc3ds bipolar correction with uneven echo times" begin
+using Statistics, Logging
+# B0, a phase offset per channel and a bipolar artefact of opposite sign in odd and even echoes
+function bipolar_data(TEs; n=(48, 48, 16), ncha=4)
+    x = [i for i in 1:n[1], j in 1:n[2], k in 1:n[3]]
+    y = [j for i in 1:n[1], j in 1:n[2], k in 1:n[3]]
+    z = [k for i in 1:n[1], j in 1:n[2], k in 1:n[3]]
+    B0 = 0.9 .* sin.(x ./ 9) .+ 0.7 .* cos.(y ./ 11) .+ 0.2 .* z ./ n[3] # rad/ms, wraps
+    artefact = 0.04 .* (x .- n[1] / 2) .+ 0.3
+    image = zeros(ComplexF32, n..., length(TEs), ncha)
+    for c in 1:ncha, (e, TE) in enumerate(TEs)
+        po = 1.5 .* sin.(x ./ 17 .+ c) .+ cos.(y ./ 13 .* c)
+        image[:, :, :, e, c] .= exp(-TE / 30) .* exp.(1im .* (B0 .* TE .+ po .+ (isodd(e) ? 1 : -1) .* artefact))
+    end
+    return image, B0
+end
+# median deviation from B0 x TE, apart from a constant offset per echo, inside the border
+function deviation(TEs)
+    image, B0 = bipolar_data(TEs)
+    combined = mcpc3ds(image; TEs, bipolar_correction=true)
+    inner = (5:44, 5:44, 3:14)
+    return map(eachindex(TEs)) do e
+        d = angle.(combined[inner..., e] .* exp.(-1im .* B0[inner...] .* TEs[e]))
+        median(abs.(angle.(exp.(1im .* (d .- angle(sum(exp.(1im .* d))))))))
+    end
+end
+@test all(deviation([4.0, 8.0, 12.0]) .< 0.25)
+@test_logs (:warn, r"not an integer") match_mode=:any @test all(deviation([4.0, 12.0, 16.0]) .< 0.25)
+@test_logs min_level=Logging.Warn @test all(deviation([4.0, 8.0, 12.015]) .< 0.25) # within 0.02 ms: no unwrap
+@test MriResearchTools.echo2_needs_unwrap([4.0, 8.0, 12.03])
+end
