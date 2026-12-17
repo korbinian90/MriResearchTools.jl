@@ -62,6 +62,12 @@ MCPC-3D-S phase offset removal of multi-echo, multi-timepoint data
 Reading, writing and other functions for NIfTI files (adapted from JuliaIO/NIfTI)  
 `readphase` `readmag` `niread` `savenii` `header` `write_emptynii`
 
+NIfTI loading that compiles with `juliac --trim` (Float32 data with five dimensions)  
+`loadnii` `loadphase` `loadmag` `loadheader`
+
+Command line layer of the compiled programs (options, help, provenance and citation records)  
+`MriResearchTools.CLI` `MriResearchTools.parse_array` `write_provenance` `write_citations` `register_citation!`
+
 Magnitude homogeneity correction ([example](https://github.com/korbinian90/Magnitude-Intensity-Correction/blob/master/Intensity%20Correction.ipynb))  
 `makehomogeneous`
 
