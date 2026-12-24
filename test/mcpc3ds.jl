@@ -40,6 +40,32 @@ mcpc3ds(complex; TEs=TEs, po)
 @test !all(iszero, po)
 @test all(-pi .<= po .<= pi)
 
+# `po` can be a memory-mapped file, the offsets then end up on disk.
+dir = mktempdir()
+fn_po = joinpath(dir, "po.nii")
+po_nii = write_emptynii(size(po), fn_po)
+combined = mcpc3ds(complex; TEs=TEs, po=po_nii)
+@test po_nii.raw == po
+@test combined == combined_complex
+@test niread(fn_po) == po
+
+fn_me = joinpath(dir, "po_me.nii")
+phase_5D = cat(float.(phase_nii), float.(phase_nii); dims=5)
+po_me = zeros(Float32, size(phase_nii)[1:3])
+po_me_nii = write_emptynii(size(po_me), fn_me)
+corrected = mcpc3ds_meepi(phase_5D; TEs=TEs, po=po_me)
+@test isequal(mcpc3ds_meepi(phase_5D; TEs=TEs, po=po_me_nii), corrected)
+@test po_me_nii.raw == po_me
+
+# A scaled header would change the offsets when they are read back.
+for (i, (slope, inter)) in enumerate([(2, 0), (1, 1), (0, 1)])
+    scaled = header(phase_nii)
+    scaled.scl_slope = slope
+    scaled.scl_inter = inter
+    po_scaled = write_emptynii(size(po), joinpath(dir, "scaled$i.nii"); header=scaled)
+    @test_throws ArgumentError mcpc3ds(complex; TEs=TEs, po=po_scaled)
+end
+
 # Removing an offset that was estimated from the data is not the identity.
 @test angdiff(combined_phase, Float32.(phase_nii)) > 1e-3
 

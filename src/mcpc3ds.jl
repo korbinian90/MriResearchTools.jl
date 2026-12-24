@@ -40,6 +40,7 @@ function mcpc3ds(image; TEs, echoes=[1,2], sigma=[10,10,5],
         bipolar_correction=false,
         po=zeros(getdatatype(image),(size(image)[1:3]..., size(image,5)))
     )
+    po = writable_po(po)
     ΔTE = TEs[echoes[2]] - TEs[echoes[1]]
     hip = getHIP(image; echoes) # complex
     weight = sqrt.(abs.(hip))
@@ -76,6 +77,7 @@ The phase offsets are calculated for the template timepoint and removed from all
 mcpc3ds_meepi(phase::AbstractArray{<:Real}; keyargs...) = mcpc3ds_meepi(exp.(1im .* phase); keyargs...)
 mcpc3ds_meepi(phase, mag; keyargs...) = mcpc3ds_meepi(PhaseMag(phase, mag); keyargs...)
 function mcpc3ds_meepi(image; template_tp=1, po=zeros(getdatatype(image),size(image)[1:3]), kwargs...)
+    po = writable_po(po)
     template = selectdim(image, 5, template_tp)
     mcpc3ds(template; po, bipolar_correction=false, kwargs...) # calculates and sets po
 
@@ -84,6 +86,16 @@ function mcpc3ds_meepi(image; template_tp=1, po=zeros(getdatatype(image),size(im
         corrected_phase[:,:,:,:,tp] = getangle(combinewithPO(selectdim(image, 5, tp), po))
     end
     return corrected_phase
+end
+
+# The values of a NIVolume are read-only, its raw data is writable (and synchronized with a mapped file).
+writable_po(po) = po
+function writable_po(po::NIVolume)
+    (; scl_slope, scl_inter) = po.header
+    if !(scl_slope in (0, 1) && scl_inter == 0)
+        throw(ArgumentError("`po` needs a NIfTI header without scaling (scl_slope=1, scl_inter=0), got scl_slope=$scl_slope, scl_inter=$scl_inter"))
+    end
+    return po.raw
 end
 
 function combinewithPO(compl, po)
