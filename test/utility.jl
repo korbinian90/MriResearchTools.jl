@@ -23,11 +23,6 @@ R[end-9:end,:,:] .= NaN; R[:,end-9:end,:] .= NaN; R[:,:,end-9:end] .= NaN
 #@test μ ≈ 0.5 atol=1e-1
 @test σ ≈ sqrt(1/12) atol=1e-2
 
-# setindex!
-mag_nii[1] = 1
-mag_nii[1,1,1,1] = 2
-mag_nii[CartesianIndex(1,2,3,1)] = 5
-
 # close mmapped files
 GC.gc()
 
@@ -75,8 +70,8 @@ end
 @testitem "Aqua" begin
     using Aqua
     # piracies is off, and it is a real finding rather than a false positive:
-    # copy, similar and setindex! are defined here on NIfTI's NIfTI1Header and
-    # NIVolume (niftihandling.jl:79, :81, :204). They are long-standing
+    # copy and similar are defined here on NIfTI's NIfTI1Header
+    # (niftihandling.jl). They are long-standing
     # conveniences this package deliberately owns, so the check is disabled
     # rather than suppressed one by one - revisit if they ever move upstream.
     # persistent_tasks needs a far longer window than the 5s default: it waits
