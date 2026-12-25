@@ -12,5 +12,5 @@ Documentation for [MriResearchTools](https://github.com/korbinian90/MriResearchT
 ```
 
 ```@autodocs
-Modules = [MriResearchTools]
+Modules = [MriResearchTools, MriResearchTools.CLI]
 ```
