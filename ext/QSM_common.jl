@@ -17,7 +17,7 @@ function MriResearchTools.qsm_romeo_B0(phase::AbstractArray, mag, mask, TEs, res
         phase, _ = mcpc3ds(phase, mag; TEs)
     end
     unwrapped = romeo(phase; TEs, mag, individual=true, correctglobal=true)
-    B0_map = calculateB0_unwrapped(unwrapped, mag, TEs .* 1e3, :average)
+    B0_map = calculateB0_unwrapped(unwrapped, mag, TEs .* 1e3, Val(:average))
     if isnothing(mask)
         mask = qsm_mask_filled(B0_map .* 2pi .* 40, res) # needs to be scaled to a reasonable TE=40 for masking
     end
