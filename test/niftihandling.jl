@@ -148,6 +148,8 @@ end
     # the binary datatype, one bit per voxel, as older versions wrote masks
     savenii(img .> 100, "bits", tmp, hdr; datatype=Bool)
     @test eltype(niread(joinpath(tmp, "bits.nii")).raw) == Bool
+    savenii(img .> 100, "bits_noheader", tmp; datatype=Bool)
+    @test eltype(niread(joinpath(tmp, "bits_noheader.nii")).raw) == Bool
     b, _ = loadnii(joinpath(tmp, "bits.nii"))
     @test b[:,:,:,1,1] == Float32.(img .> 100)
     # a slope of 0 means unscaled data, whatever the intercept

@@ -144,7 +144,7 @@ function savenii(image::AbstractArray, filepath; header=nothing, datatype=defaul
         mkpath(dir)
     end
     if header === nothing
-        niwrite(filepath, NIVolume(to_output_type(image, datatype); kwargs...))
+        _niwrite(filepath, NIVolume(to_output_type(image, datatype); kwargs...))
     else
         isempty(kwargs) || throw(ArgumentError("keyword arguments cannot be combined with a header"))
         _write_as(filepath, header, image, datatype)

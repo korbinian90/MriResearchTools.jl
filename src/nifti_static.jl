@@ -200,7 +200,13 @@ function loadmag(filename; rescale=false)
 end
 
 # niupdate checks the size and type, before the file is opened and emptied
-_niwrite(filepath, header, image) = niwrite(filepath, NIfTI.niupdate(NIVolume(copy(header), image)))
+_niwrite(filepath, header, image) = _niwrite(filepath, NIVolume(copy(header), image))
+function _niwrite(filepath, vol)
+    if eltype(vol.raw) === Bool
+        vol.header.datatype = 1 # one bit per voxel, NIfTI.jl may store UInt8 without it
+    end
+    return niwrite(filepath, NIfTI.niupdate(vol))
+end
 
 # Converts to the output element type and writes. One statically resolvable call
 # per NIfTI element type, so that a compiled program does not need to dispatch
