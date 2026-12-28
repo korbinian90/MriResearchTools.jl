@@ -18,8 +18,8 @@ jobs:
       fail-fast: false
       matrix:
         version:
+          # the lower bound in Project.toml, 1.10 today, which is also the LTS
           - 'min'
-          - 'lts'
           - '1'
           # 'nightly' is deliberately absent. A failure there is upstream
           # breakage in unreleased Julia, not a defect here, but the check run
@@ -38,6 +38,10 @@ jobs:
           # on ubuntu and windows and aarch64 on macOS, which is what macOS users
           # actually run.
           - default
+        exclude:
+          # Hosted macOS runners are scarce, so only the current Julia runs there
+          - os: macOS-latest
+            version: 'min'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
       - uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687 # v3.0.3
