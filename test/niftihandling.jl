@@ -138,6 +138,7 @@ end
         savenii(img, name, tmp, hdr)
         niwrite(joinpath(tmp, "b" * name[2:end]), NIVolume(hdr, img))
         @test read(joinpath(tmp, name)) == read(joinpath(tmp, "b" * name[2:end]))
+        name == "a.nii" && @test read(joinpath(tmp, name))[353:end] == reinterpret(UInt8, vec(img))
         @test niread(joinpath(tmp, name)) == img
     end
     savenii(img .> 100, "mask", tmp, hdr)
@@ -201,6 +202,28 @@ end
     hdr2.dim = (2, 40000, 1, 1, 1, 1, 1, 1)
     @test_throws ArgumentError MriResearchTools._nifti1(hdr2)
 
+    # extensions before the data, also with padding or big endian, and .hdr/.img pairs
+    raw = vol.raw
+    swap(x, big) = big ? hton(x) : x
+    expected = first(loadnii(fn))
+    for hdr in (vol.header, vol2.header), big in (false, true), pad in (0, 16), pair in (false, true), offset in (0, 16)
+        h = copy(hdr)
+        v2 = h isa NIfTI.NIfTI2Header
+        v2 && (h.dim = vol.header.dim)
+        h.magic = pair ? (v2 ? NIfTI.NI2_MAGIC : NIfTI.NI1_MAGIC) : (v2 ? NIfTI.NP2_MAGIC : NIfTI.NP1_MAGIC)
+        ext = 32 + pad
+        h.vox_offset = pair ? offset : h.sizeof_hdr + 4 + ext
+        data_file = joinpath(tmp, pair ? "e.img" : "e.nii")
+        open(joinpath(tmp, pair ? "e.hdr" : "e.nii"), "w") do io
+            write(io, big ? NIfTI.byteswap(copy(h)) : h, UInt8[1, 0, 0, 0])
+            write(io, swap(Int32(32), big), swap(Int32(6), big), zeros(UInt8, 24 + pad))
+        end
+        open(data_file, pair ? "w" : "a") do io
+            write(io, zeros(UInt8, pair ? offset : 0), swap.(raw, big))
+        end
+        @test first(loadnii(joinpath(tmp, pair ? "e.hdr" : "e.nii"))) == expected
+    end
+
     # readphase keeps the NIfTI-2 header, and savenii writes it
     phase = readphase(joinpath(tmp, "le.nii"))
     @test header(phase) isa NIfTI.NIfTI2Header
@@ -208,4 +231,12 @@ end
     out = niread(joinpath(tmp, "out.nii"))
     @test out.header isa NIfTI.NIfTI2Header
     @test out == Float32.(phase)
+    # a volume with a scaling, without a header
+    savenii(phase, joinpath(tmp, "out.nii"))
+    @test niread(joinpath(tmp, "out.nii")) == Float32.(phase)
+
+    # an image that does not fit in a header leaves an existing file as it is
+    before = read(joinpath(tmp, "out.nii"))
+    @test_throws InexactError savenii(zeros(Float32, 40000), joinpath(tmp, "out.nii"); header=vol.header)
+    @test read(joinpath(tmp, "out.nii")) == before
 end

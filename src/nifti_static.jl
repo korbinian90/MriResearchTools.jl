@@ -81,14 +81,33 @@ function _read_typed(f::F, io, hdr::NIfTI.NIfTI1Header, dims, swapped) where F
     throw(ArgumentError("NIfTI datatype $dt is not supported"))
 end
 
+# Opens the file at the start of the data. The extensions are skipped, not read.
+function _open_data(filename)
+    io = NIfTI.niopen(filename, "r")
+    try
+        hdr, swapped = NIfTI.read_header(io)
+        offset = Int(hdr.vox_offset)
+        if hdr.magic === NIfTI.NP1_MAGIC || hdr.magic === NIfTI.NP2_MAGIC
+            read(io, max(offset - Int(hdr.sizeof_hdr), 4)) # 4 without an offset, for the extender
+        else
+            close(io)
+            io = NIfTI.niopen(NIfTI.hdr_to_img(filename), "r")
+            read(io, max(offset, 0))
+        end
+        return io, _nifti1(hdr), swapped
+    catch
+        close(io)
+        rethrow()
+    end
+end
+
 # Calls `f(raw, header)` with the raw array in the element type of the file and
 # returns its result together with the header. The header scaling is cleared
 # afterwards: `f` applies it to the data, and a header that still carried it
 # would scale the data a second time when written out with it.
 function _read_nii(f::F, filename) where F
-    io, file_hdr, swapped, _ = NIfTI.open_data(filename, "r")
+    io, hdr, swapped = _open_data(filename)
     try
-        hdr = _nifti1(file_hdr)
         dims = _dims5(hdr.dim)
         data = _read_typed(f, io, hdr, dims, swapped)
         hdr.scl_slope = 1
@@ -180,7 +199,8 @@ function loadmag(filename; rescale=false)
     end
 end
 
-_niwrite(filepath, header, image) = niwrite(filepath, NIVolume(copy(header), image))
+# niupdate checks the size and type, before the file is opened and emptied
+_niwrite(filepath, header, image) = niwrite(filepath, NIfTI.niupdate(NIVolume(copy(header), image)))
 
 # Converts to the output element type and writes. One statically resolvable call
 # per NIfTI element type, so that a compiled program does not need to dispatch

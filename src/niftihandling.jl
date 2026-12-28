@@ -152,6 +152,9 @@ function savenii(image::AbstractArray, filepath; header=nothing, datatype=defaul
     return filepath
 end
 
+# As a plain array: a volume inside a volume is written with a second header in the data
+savenii(image::NIVolume, filepath; kwargs...) = savenii(collect(image), filepath; kwargs...)
+
 # The on-disk NIfTI datatype comes from the eltype of the array handed to
 # niwrite and from nothing else - a header passed as `header=` has its datatype
 # and bitpix discarded by NIfTI.jl's niupdate - so converting the array is the
