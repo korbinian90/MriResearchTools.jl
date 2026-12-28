@@ -83,7 +83,7 @@ function readmag(fn; rescale=false, keyargs...)
     return mag
 end
 
-function Base.similar(header::NIfTI.NIfTI1Header)
+function Base.similar(header::NIfTI.NIfTIHeader)
     hdr = copy(header)
     hdr.scl_inter = 0
     hdr.scl_slope = 1
@@ -204,7 +204,7 @@ function write_emptynii(sz, path; datatype=Float32, header=NIVolume(zeros(dataty
 end
 
 mmtovoxel(sizemm, nii::NIVolume) = mmtovoxel(sizemm, nii.header)
-mmtovoxel(sizemm, header::NIfTI.NIfTI1Header) = mmtovoxel(sizemm, header.pixdim)
+mmtovoxel(sizemm, header::NIfTI.NIfTIHeader) = mmtovoxel(sizemm, header.pixdim)
 mmtovoxel(sizemm, pixdim) = sizemm ./ pixdim
 
 getcomplex(mag::NIVolume, phase::NIVolume) = getcomplex(mag.raw, phase.raw)

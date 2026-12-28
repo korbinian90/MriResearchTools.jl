@@ -169,3 +169,43 @@ end
     @test hdr_be.dim == vol.header.dim
     @test all(Float32.(readphase(joinpath(tmp, "be.nii"))) .== reshape(a_be, size(vol)))
 end
+
+@testitem "NIfTI-2" begin
+    using MriResearchTools.NIfTI
+    fn = "data/small/int16.nii"
+    vol = niread(fn)
+    tmp = mktempdir()
+
+    # the same data and header values in a NIfTI-2 file
+    hdr2 = NIVolume(vol.raw; nifti2=true).header
+    unused = (:data_type, :db_name, :extents, :session_error, :regular, :glmax, :glmin)
+    for f in fieldnames(NIfTI.NIfTI1Header)
+        f in (unused..., :sizeof_hdr, :magic, :vox_offset) && continue
+        setproperty!(hdr2, f, getfield(vol.header, f))
+    end
+    vol2 = NIVolume(hdr2, vol.raw)
+    niwrite(joinpath(tmp, "le.nii"), vol2)
+    niwrite(joinpath(tmp, "le.nii.gz"), vol2)
+    open(joinpath(tmp, "be.nii"), "w") do io
+        write(io, NIfTI.byteswap(copy(vol2.header)), Int32(0), hton.(vol.raw))
+    end
+
+    for name in ("le.nii", "le.nii.gz", "be.nii"), load in (loadphase, loadmag, loadnii)
+        a, hdr = load(joinpath(tmp, name))
+        a1, hdr1 = load(fn)
+        @test a == a1
+        @test hdr isa NIfTI.NIfTI1Header
+        @test all(getfield(hdr, f) == getfield(hdr1, f) for f in fieldnames(typeof(hdr)) if !(f in unused))
+    end
+    @test loadheader(joinpath(tmp, "le.nii")).dim == vol.header.dim
+    hdr2.dim = (2, 40000, 1, 1, 1, 1, 1, 1)
+    @test_throws ArgumentError MriResearchTools._nifti1(hdr2)
+
+    # readphase keeps the NIfTI-2 header, and savenii writes it
+    phase = readphase(joinpath(tmp, "le.nii"))
+    @test header(phase) isa NIfTI.NIfTI2Header
+    savenii(phase, "out", tmp, header(phase))
+    out = niread(joinpath(tmp, "out.nii"))
+    @test out.header isa NIfTI.NIfTI2Header
+    @test out == Float32.(phase)
+end

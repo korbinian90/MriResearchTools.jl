@@ -3,7 +3,6 @@ module MriResearchTools
 using FFTW
 using Interpolations
 using NIfTI
-using CodecZlib: GzipCompressorStream
 using ROMEO
 using Statistics
 using DataStructures
