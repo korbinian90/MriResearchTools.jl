@@ -8,7 +8,10 @@
 @generated function _copy_header(x::H) where H<:NIfTI.NIfTIHeader
     return Expr(:new, H, (:(getfield(x, $i)) for i in 1:fieldcount(H))...)
 end
-Base.copy(x::NIfTI.NIfTIHeader) = _copy_header(x)
+# Only needed for NIfTI.jl versions that cannot copy a header
+if !hasmethod(copy, Tuple{NIfTI.NIfTI1Header})
+    Base.copy(x::NIfTI.NIfTIHeader) = _copy_header(x)
+end
 
 # Everything after reading works on a NIfTI-1 header, whose type is known statically
 _nifti1(hdr::NIfTI.NIfTI1Header) = hdr
