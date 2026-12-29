@@ -1,102 +1,41 @@
 # NIfTI reading and writing with statically known types.
 #
-# NIfTI.jl decides the element type of a volume from the file header at run time
-# and serialises headers by iterating over field names. Neither can be resolved
-# statically, so a program that reads through `niread` cannot be compiled with
-# `juliac --trim`. The readers here decide the element type in one explicit chain
-# over the NIfTI datatypes and return Float32 arrays with five dimensions; the
-# writer packs the header field by field. The values match what `readphase`,
-# `readmag` and `savenii` produce through NIfTI.jl, and written files are
-# byte-identical.
+# `niread` decides the element type of a volume from the file header at run time,
+# which cannot be compiled with `juliac --trim`. The readers here decide it in one
+# explicit chain over the NIfTI datatypes and return Float32 arrays with five
+# dimensions. The values match what `readphase` and `readmag` produce.
 
-const HEADER1_SIZE = Int(NIfTI.SIZEOF_HDR1)
-
-# offsets of the packed on-disk layout, which has no alignment padding
-const HEADER1_OFFSETS = let offsets = Int[], offset = 0
-    for T in fieldtypes(NIfTI.NIfTI1Header)
-        push!(offsets, offset)
-        offset += sizeof(T)
-    end
-    @assert offset == HEADER1_SIZE
-    Tuple(offsets)
-end
-
-@generated function _copy_header(x::NIfTI.NIfTI1Header)
-    H = NIfTI.NIfTI1Header
+@generated function _copy_header(x::H) where H<:NIfTI.NIfTIHeader
     return Expr(:new, H, (:(getfield(x, $i)) for i in 1:fieldcount(H))...)
 end
-Base.copy(x::NIfTI.NIfTI1Header) = _copy_header(x)
+Base.copy(x::NIfTI.NIfTIHeader) = _copy_header(x)
 
-_swap(x::Union{Int8,UInt8}, swapped) = x
-_swap(x::Number, swapped) = swapped ? ntoh(x) : x
-_swap(x::Tuple, swapped) = map(y -> _swap(y, swapped), x)
-
-@generated function _unpack_header(bytes::Vector{UInt8}, swapped::Bool)
-    H = NIfTI.NIfTI1Header
-    fields = [:(_swap(unsafe_load(Ptr{$(fieldtype(H, i))}(pointer(bytes) + $(HEADER1_OFFSETS[i]))), swapped))
-              for i in 1:fieldcount(H)]
-    return :(GC.@preserve bytes $(Expr(:new, H, fields...)))
+# Everything after reading works on a NIfTI-1 header, whose type is known statically
+_nifti1(hdr::NIfTI.NIfTI1Header) = hdr
+function _nifti1(h::NIfTI.NIfTI2Header)
+    maximum(h.dim) <= typemax(Int16) || throw(ArgumentError("NIfTI-2 files with more than $(typemax(Int16)) voxels in one dimension are not supported"))
+    zeros8(n) = ntuple(_ -> 0x00, n)
+    return NIfTI.NIfTI1Header(NIfTI.SIZEOF_HDR1, zeros8(Val(10)), zeros8(Val(18)), 0, 0, 0,
+        h.dim_info, h.dim, h.intent_p1, h.intent_p2, h.intent_p3, h.intent_code,
+        h.datatype, h.bitpix, h.slice_start, h.pixdim, NIfTI.SIZEOF_HDR1 + 4, h.scl_slope, h.scl_inter,
+        h.slice_end, h.slice_code, h.xyzt_units, h.cal_max, h.cal_min, h.slice_duration, h.toffset, 0, 0,
+        h.descrip, h.aux_file, h.qform_code, h.sform_code,
+        h.quatern_b, h.quatern_c, h.quatern_d, h.qoffset_x, h.qoffset_y, h.qoffset_z,
+        h.srow_x, h.srow_y, h.srow_z, h.intent_name, NIfTI.NP1_MAGIC)
 end
-
-@generated function _pack_header(hdr::NIfTI.NIfTI1Header)
-    H = NIfTI.NIfTI1Header
-    stores = [:(unsafe_store!(Ptr{$(fieldtype(H, i))}(pointer(bytes) + $(HEADER1_OFFSETS[i])), getfield(hdr, $i)))
-              for i in 1:fieldcount(H)]
-    return quote
-        bytes = zeros(UInt8, HEADER1_SIZE)
-        GC.@preserve bytes begin
-            $(stores...)
-        end
-        bytes
-    end
-end
-
-# Returns the header and whether the file is big-endian
-function _read_header(io)
-    bytes = read(io, HEADER1_SIZE)
-    length(bytes) == HEADER1_SIZE || throw(ArgumentError("file is shorter than a NIfTI-1 header"))
-    sizeof_hdr = GC.@preserve bytes unsafe_load(Ptr{Int32}(pointer(bytes)))
-    if sizeof_hdr == NIfTI.SIZEOF_HDR1
-        return _unpack_header(bytes, false), false
-    elseif bswap(sizeof_hdr) == NIfTI.SIZEOF_HDR1
-        return _unpack_header(bytes, true), true
-    elseif sizeof_hdr == NIfTI.SIZEOF_HDR2 || bswap(sizeof_hdr) == NIfTI.SIZEOF_HDR2
-        throw(ArgumentError("NIfTI-2 files are not supported"))
-    end
-    throw(ArgumentError("not a NIfTI file"))
-end
-
-_open(filename) = NIfTI.niopen(open(filename, "r"))
 
 """
     loadheader(filename)
 
-The NIfTI-1 header of `filename`, read without the data. See [`loadnii`](@ref).
+The header of `filename` as a NIfTI-1 header, read without the data. See [`loadnii`](@ref).
 """
 function loadheader(filename)
-    io = _open(filename)
+    io = NIfTI.niopen(filename, "r")
     try
-        return first(_read_header(io))
+        return _nifti1(first(NIfTI.read_header(io)))
     finally
         close(io)
     end
-end
-
-# The .img file that belongs to a .hdr of dual file storage
-function _img_path(filename)
-    base = _strip_extension(endswith(filename, ".gz") ? filename[1:end-3] : filename)
-    isfile(base * ".img") && return base * ".img"
-    isfile(base * ".img.gz") && return base * ".img.gz"
-    throw(ArgumentError("NIfTI file is dual file storage, but $base.img does not exist"))
-end
-
-function _strip_extension(name)
-    i = lastindex(name)
-    while i >= firstindex(name)
-        name[i] == '.' && return name[1:prevind(name, i)]
-        i = prevind(name, i)
-    end
-    return name
 end
 
 # Five dimensions, with trailing ones for lower rank
@@ -142,21 +81,34 @@ function _read_typed(f::F, io, hdr::NIfTI.NIfTI1Header, dims, swapped) where F
     throw(ArgumentError("NIfTI datatype $dt is not supported"))
 end
 
+# Opens the file at the start of the data. The extensions are skipped, not read.
+function _open_data(filename)
+    io = NIfTI.niopen(filename, "r")
+    try
+        hdr, swapped = NIfTI.read_header(io)
+        offset = Int(hdr.vox_offset)
+        if hdr.magic === NIfTI.NP1_MAGIC || hdr.magic === NIfTI.NP2_MAGIC
+            read(io, max(offset - Int(hdr.sizeof_hdr), 4)) # 4 without an offset, for the extender
+        else
+            close(io)
+            io = NIfTI.niopen(NIfTI.hdr_to_img(filename), "r")
+            read(io, max(offset, 0))
+        end
+        return io, _nifti1(hdr), swapped
+    catch
+        close(io)
+        rethrow()
+    end
+end
+
 # Calls `f(raw, header)` with the raw array in the element type of the file and
 # returns its result together with the header. The header scaling is cleared
 # afterwards: `f` applies it to the data, and a header that still carried it
 # would scale the data a second time when written out with it.
 function _read_nii(f::F, filename) where F
-    io = _open(filename)
+    io, hdr, swapped = _open_data(filename)
     try
-        hdr, swapped = _read_header(io)
         dims = _dims5(hdr.dim)
-        if hdr.magic == NIfTI.NP1_MAGIC
-            read(io, Int(hdr.vox_offset) - HEADER1_SIZE) # extensions are not used
-        else
-            close(io)
-            io = _open(_img_path(filename))
-        end
         data = _read_typed(f, io, hdr, dims, swapped)
         hdr.scl_slope = 1
         hdr.scl_inter = 0
@@ -188,7 +140,7 @@ end
 
 Reads a NIfTI file into a `Float32` array with five dimensions, `(x, y, z, echo,
 channel)` with size 1 for the dimensions the file does not have, and returns it
-with the file header. The header scaling is applied to the data and cleared in
+with the file header, that of a NIfTI-2 file converted to NIfTI-1. The header scaling is applied to the data and cleared in
 the returned header, so the header describes the data and can be passed to
 [`savenii`](@ref) as it is. Unlike `niread`, the element type of the
 result does not depend on the file, which is what static compilation with
@@ -247,26 +199,14 @@ function loadmag(filename; rescale=false)
     end
 end
 
-# Writes `image` with `header`, byte-identical to `niwrite` of a `NIVolume` built
-# from them, without NIfTI.jl's field-name iteration.
-function _niwrite(filepath, header::NIfTI.NIfTI1Header, image::AbstractArray{T}) where T
-    hdr = copy(header)
-    hdr.dim = NIfTI.to_dim_i16(size(image))
-    hdr.datatype = NIfTI.eltype_to_int16(T)
-    hdr.bitpix = NIfTI.nibitpix(T)
-    hdr.vox_offset = hdr.sizeof_hdr + 4 # no extensions
-    bytes = _pack_header(hdr)
-    open(filepath, "w") do io
-        if endswith(filepath, ".gz")
-            stream = GzipCompressorStream(io)
-            _write_volume(stream, bytes, image)
-            close(stream)
-        else
-            _write_volume(io, bytes, image)
-        end
+# niupdate checks the size and type, before the file is opened and emptied
+_niwrite(filepath, header, image) = _niwrite(filepath, NIVolume(copy(header), image))
+function _niwrite(filepath, vol)
+    if eltype(vol.raw) === Bool
+        vol.header.datatype = 1 # one bit per voxel, NIfTI.jl may store UInt8 without it
     end
+    return niwrite(filepath, NIfTI.niupdate(vol))
 end
-_niwrite(filepath, header, image) = niwrite(filepath, NIVolume(header, image))
 
 # Converts to the output element type and writes. One statically resolvable call
 # per NIfTI element type, so that a compiled program does not need to dispatch
@@ -288,10 +228,4 @@ function _write_as(filepath, header, image, T::Type)
     T === ComplexF64 && return _niwrite(filepath, header, ComplexF64.(image))
     T === Bool && return _niwrite(filepath, header, Bool.(image))
     throw(ArgumentError("NIfTI cannot store this element type"))
-end
-
-function _write_volume(io, bytes, image)
-    write(io, bytes)
-    write(io, Int32(0)) # extender bytes: no extensions
-    write(io, eltype(image) === Bool ? BitArray(image) : image)
 end

@@ -70,7 +70,7 @@ end
 @testitem "Aqua" begin
     using Aqua
     # piracies is off, and it is a real finding rather than a false positive:
-    # copy and similar are defined here on NIfTI's NIfTI1Header
+    # copy and similar are defined here on NIfTI's headers
     # (niftihandling.jl). They are long-standing
     # conveniences this package deliberately owns, so the check is disabled
     # rather than suppressed one by one - revisit if they ever move upstream.

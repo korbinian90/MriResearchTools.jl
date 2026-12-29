@@ -83,7 +83,7 @@ function readmag(fn; rescale=false, keyargs...)
     return mag
 end
 
-function Base.similar(header::NIfTI.NIfTI1Header)
+function Base.similar(header::NIfTI.NIfTIHeader)
     hdr = copy(header)
     hdr.scl_inter = 0
     hdr.scl_slope = 1
@@ -144,13 +144,16 @@ function savenii(image::AbstractArray, filepath; header=nothing, datatype=defaul
         mkpath(dir)
     end
     if header === nothing
-        niwrite(filepath, NIVolume(to_output_type(image, datatype); kwargs...))
+        _niwrite(filepath, NIVolume(to_output_type(image, datatype); kwargs...))
     else
         isempty(kwargs) || throw(ArgumentError("keyword arguments cannot be combined with a header"))
         _write_as(filepath, header, image, datatype)
     end
     return filepath
 end
+
+# As a plain array: a volume inside a volume is written with a second header in the data
+savenii(image::NIVolume, filepath; kwargs...) = savenii(collect(image), filepath; kwargs...)
 
 # The on-disk NIfTI datatype comes from the eltype of the array handed to
 # niwrite and from nothing else - a header passed as `header=` has its datatype
@@ -204,7 +207,7 @@ function write_emptynii(sz, path; datatype=Float32, header=NIVolume(zeros(dataty
 end
 
 mmtovoxel(sizemm, nii::NIVolume) = mmtovoxel(sizemm, nii.header)
-mmtovoxel(sizemm, header::NIfTI.NIfTI1Header) = mmtovoxel(sizemm, header.pixdim)
+mmtovoxel(sizemm, header::NIfTI.NIfTIHeader) = mmtovoxel(sizemm, header.pixdim)
 mmtovoxel(sizemm, pixdim) = sizemm ./ pixdim
 
 getcomplex(mag::NIVolume, phase::NIVolume) = getcomplex(mag.raw, phase.raw)
