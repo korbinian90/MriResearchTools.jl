@@ -1,9 +1,8 @@
 # NIfTI reading and writing with statically known types.
 #
 # `niread` decides the element type of a volume from the file header at run time,
-# which cannot be compiled with `juliac --trim`. The readers here decide it in one
-# explicit chain over the NIfTI datatypes and return Float32 arrays with five
-# dimensions. The values match what `readphase` and `readmag` produce.
+# which cannot be compiled with `juliac --trim`. The readers here return Float32 arrays
+# with five dimensions. The values match what `readphase` and `readmag` produce.
 
 @generated function _copy_header(x::H) where H<:NIfTI.NIfTIHeader
     return Expr(:new, H, (:(getfield(x, $i)) for i in 1:fieldcount(H))...)
@@ -29,93 +28,18 @@ end
 
 The header of `filename` as a NIfTI-1 header, read without the data. See [`loadnii`](@ref).
 """
-function loadheader(filename)
-    io = NIfTI.niopen(filename, "r")
-    try
-        return _nifti1(first(NIfTI.read_header(io)))
-    finally
-        close(io)
-    end
-end
+loadheader(filename) = _nifti1(niread(filename, NIfTI.NIfTIHeader))
 
-# Five dimensions, with trailing ones for lower rank
-function _dims5(dim::NTuple{8,Int16})
-    nd = Int(dim[1])
-    1 <= nd <= 5 || throw(ArgumentError("$(nd)D NIfTI data is not supported"))
-    return ntuple(i -> i <= nd ? Int(dim[i+1]) : 1, Val(5))
-end
-
-# The binary datatype stores one bit per voxel, packed as a BitArray does. Read as
-# UInt8, so that it takes the path of that datatype: a BitArray does not compile statically.
-function _read_bits(io, dims::NTuple{5,Int})
-    bits = read!(io, BitArray{5}(undef, dims))
-    raw = Array{UInt8,5}(undef, dims)
-    @inbounds for i in eachindex(raw, bits)
-        raw[i] = bits[i]
-    end
-    return raw
-end
-
-function _read_raw(io, ::Type{T}, dims::NTuple{5,Int}, swapped::Bool) where T
-    raw = read!(io, Array{T,5}(undef, dims))
-    if swapped
-        raw .= ntoh.(raw)
-    end
-    return raw
-end
-
-# One statically resolvable call of `f(raw, header)` per NIfTI datatype
-function _read_typed(f::F, io, hdr::NIfTI.NIfTI1Header, dims, swapped) where F
-    dt = hdr.datatype
-    dt == NIfTI.eltype_to_int16(Float32) && return f(_read_raw(io, Float32, dims, swapped), hdr)
-    dt == NIfTI.eltype_to_int16(Int16) && return f(_read_raw(io, Int16, dims, swapped), hdr)
-    dt == NIfTI.eltype_to_int16(Float64) && return f(_read_raw(io, Float64, dims, swapped), hdr)
-    dt == NIfTI.eltype_to_int16(UInt8) && return f(_read_raw(io, UInt8, dims, swapped), hdr)
-    dt == NIfTI.eltype_to_int16(Int32) && return f(_read_raw(io, Int32, dims, swapped), hdr)
-    dt == NIfTI.eltype_to_int16(UInt16) && return f(_read_raw(io, UInt16, dims, swapped), hdr)
-    dt == NIfTI.eltype_to_int16(Int8) && return f(_read_raw(io, Int8, dims, swapped), hdr)
-    dt == NIfTI.eltype_to_int16(UInt32) && return f(_read_raw(io, UInt32, dims, swapped), hdr)
-    dt == NIfTI.eltype_to_int16(Int64) && return f(_read_raw(io, Int64, dims, swapped), hdr)
-    dt == NIfTI.eltype_to_int16(UInt64) && return f(_read_raw(io, UInt64, dims, swapped), hdr)
-    dt == NIfTI.eltype_to_int16(Bool) && return f(_read_bits(io, dims), hdr)
-    throw(ArgumentError("NIfTI datatype $dt is not supported"))
-end
-
-# Opens the file at the start of the data. The extensions are skipped, not read.
-function _open_data(filename)
-    io = NIfTI.niopen(filename, "r")
-    try
-        hdr, swapped = NIfTI.read_header(io)
-        offset = Int(hdr.vox_offset)
-        if hdr.magic === NIfTI.NP1_MAGIC || hdr.magic === NIfTI.NP2_MAGIC
-            read(io, max(offset - Int(hdr.sizeof_hdr), 4)) # 4 without an offset, for the extender
-        else
-            close(io)
-            io = NIfTI.niopen(NIfTI.hdr_to_img(filename), "r")
-            read(io, max(offset, 0))
-        end
-        return io, _nifti1(hdr), swapped
-    catch
-        close(io)
-        rethrow()
-    end
-end
-
-# Calls `f(raw, header)` with the raw array in the element type of the file and
-# returns its result together with the header. The header scaling is cleared
-# afterwards: `f` applies it to the data, and a header that still carried it
-# would scale the data a second time when written out with it.
+# Calls `f(raw, header)` with the stored values as Float32 and returns its result
+# together with the header of the file. The header scaling is cleared afterwards:
+# `f` applies it to the data, and a header that still carried it would scale the
+# data a second time when written out with it.
 function _read_nii(f::F, filename) where F
-    io, hdr, swapped = _open_data(filename)
-    try
-        dims = _dims5(hdr.dim)
-        data = _read_typed(f, io, hdr, dims, swapped)
-        hdr.scl_slope = 1
-        hdr.scl_inter = 0
-        return data, hdr
-    finally
-        close(io)
-    end
+    hdr = loadheader(filename) # `niread` adapts its header to the Float32 data
+    data = f(niread(filename, NIVolume{Float32,5}).raw, hdr)
+    hdr.scl_slope = 1
+    hdr.scl_inter = 0
+    return data, hdr
 end
 
 function _slope_inter(hdr)
@@ -123,16 +47,10 @@ function _slope_inter(hdr)
     return slope, hdr.scl_inter
 end
 
-# raw * slope + inter as Float32, which is what indexing a NIVolume computes
-function _scale(raw::Array{T,5}, slope::Float32, inter::Float32) where T
-    if T === Float32 && slope == 1 && inter == 0
-        return raw
-    end
-    out = Array{Float32,5}(undef, size(raw))
-    @inbounds for i in eachindex(raw, out)
-        out[i] = raw[i] * slope + inter
-    end
-    return out
+# raw * slope + inter in place, which is what indexing a NIVolume computes
+function _scale!(raw::Array{Float32,5}, slope::Float32, inter::Float32)
+    slope == 1 && inter == 0 && return raw
+    return raw .= raw .* slope .+ inter
 end
 
 """
@@ -150,7 +68,7 @@ See also [`loadphase`](@ref), [`loadmag`](@ref), [`loadheader`](@ref).
 """
 loadnii(filename) = _read_nii(filename) do raw, hdr
     # a slope of 0 means the data is not scaled, as NIfTI.jl reads it
-    hdr.scl_slope == 0 ? _scale(raw, 1f0, 0f0) : _scale(raw, hdr.scl_slope, hdr.scl_inter)
+    hdr.scl_slope == 0 ? _scale!(raw, 1f0, 0f0) : _scale!(raw, hdr.scl_slope, hdr.scl_inter)
 end
 
 """
@@ -178,7 +96,7 @@ function loadphase(filename; rescale=true, fix_ge=false)
             fix_ge_phase!(raw)
             slope = -slope # phase is inverted
         end
-        _scale(raw, slope, inter)
+        _scale!(raw, slope, inter)
     end
 end
 
@@ -195,7 +113,7 @@ function loadmag(filename; rescale=false)
             slope = 1 / (maxi - mini)
             inter = -mini * slope
         end
-        _scale(raw, slope, inter)
+        _scale!(raw, slope, inter)
     end
 end
 

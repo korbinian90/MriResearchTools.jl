@@ -226,6 +226,23 @@ end
         @test first(loadnii(joinpath(tmp, pair ? "e.hdr" : "e.nii"))) == expected
     end
 
+    # fix_ge does not depend on the stored type: phase with a jump of half a period in every second slice
+    smooth = [0.2x + 0.1y - 1 for x in 1:6, y in 1:5, z in 1:4]
+    jump = [iseven(z) ? pi : 0 for x in 1:6, y in 1:5, z in 1:4]
+    for (T, lo, hi) in ((Int16, -4096, 4095), (Int16, -30000, 29994), (Int8, -120, 120), (UInt16, 0, 65535), (UInt8, 0, 250), (Float32, -pi, pi))
+        stored = lo .+ (rem2pi.(smooth .+ jump, RoundNearest) .+ pi) ./ 2pi .* (hi - lo)
+        stored[1], stored[2] = lo, hi # the full range
+        file = joinpath(tmp, "ge.nii")
+        niwrite(file, NIVolume(T <: Integer ? round.(T, stored) : T.(stored)))
+        step = T <: Integer ? 2pi / (hi - lo) : 1e-5
+        for fixed in (Float32.(readphase(file; fix_ge=true)), loadphase(file; fix_ge=true)[1][:,:,:,1,1])
+            # the fixed phase is inverted
+            difference = rem2pi.(-fixed .- smooth, RoundNearest)
+            offset = difference[3,1,1]
+            @test all(abs.(rem2pi.(difference[3:end,:,:] .- offset, RoundNearest)) .<= 3step)
+        end
+    end
+
     # readphase keeps the NIfTI-2 header, and savenii writes it
     phase = readphase(joinpath(tmp, "le.nii"))
     @test header(phase) isa NIfTI.NIfTI2Header
