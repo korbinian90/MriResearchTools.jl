@@ -4,31 +4,12 @@
 # which cannot be compiled with `juliac --trim`. The readers here return Float32 arrays
 # with five dimensions. The values match what `readphase` and `readmag` produce.
 
-@generated function _copy_header(x::H) where H<:NIfTI.NIfTIHeader
-    return Expr(:new, H, (:(getfield(x, $i)) for i in 1:fieldcount(H))...)
-end
-Base.copy(x::NIfTI.NIfTIHeader) = _copy_header(x)
-
-# Everything after reading works on a NIfTI-1 header, whose type is known statically
-_nifti1(hdr::NIfTI.NIfTI1Header) = hdr
-function _nifti1(h::NIfTI.NIfTI2Header)
-    maximum(h.dim) <= typemax(Int16) || throw(ArgumentError("NIfTI-2 files with more than $(typemax(Int16)) voxels in one dimension are not supported"))
-    zeros8(n) = ntuple(_ -> 0x00, n)
-    return NIfTI.NIfTI1Header(NIfTI.SIZEOF_HDR1, zeros8(Val(10)), zeros8(Val(18)), 0, 0, 0,
-        h.dim_info, h.dim, h.intent_p1, h.intent_p2, h.intent_p3, h.intent_code,
-        h.datatype, h.bitpix, h.slice_start, h.pixdim, NIfTI.SIZEOF_HDR1 + 4, h.scl_slope, h.scl_inter,
-        h.slice_end, h.slice_code, h.xyzt_units, h.cal_max, h.cal_min, h.slice_duration, h.toffset, 0, 0,
-        h.descrip, h.aux_file, h.qform_code, h.sform_code,
-        h.quatern_b, h.quatern_c, h.quatern_d, h.qoffset_x, h.qoffset_y, h.qoffset_z,
-        h.srow_x, h.srow_y, h.srow_z, h.intent_name, NIfTI.NP1_MAGIC)
-end
-
 """
     loadheader(filename)
 
 The header of `filename` as a NIfTI-1 header, read without the data. See [`loadnii`](@ref).
 """
-loadheader(filename) = _nifti1(niread(filename, NIfTI.NIfTIHeader))
+loadheader(filename) = NIfTI.NIfTI1Header(niread(filename, NIfTI.NIfTIHeader))
 
 # Calls `f(raw, header)` with the stored values as Float32 and returns its result
 # together with the header of the file. The header scaling is cleared afterwards:

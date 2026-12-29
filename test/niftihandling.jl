@@ -202,7 +202,7 @@ end
     end
     @test loadheader(joinpath(tmp, "le.nii")).dim == vol.header.dim
     hdr2.dim = (2, 40000, 1, 1, 1, 1, 1, 1)
-    @test_throws ArgumentError MriResearchTools._nifti1(hdr2)
+    @test_throws ArgumentError NIfTI.NIfTI1Header(hdr2)
 
     # extensions before the data, also with padding or big endian, and .hdr/.img pairs
     raw = vol.raw
