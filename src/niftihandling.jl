@@ -29,8 +29,8 @@ function readphase(filename; rescale=true, fix_ge=false, keyargs...)
 end
 
 function _slope_inter(hdr)
-    slope = hdr.scl_slope == 0 ? 1f0 : Float32(hdr.scl_slope) # slope of 0 is always wrong
-    return slope, Float32(hdr.scl_inter)
+    slope = hdr.scl_slope == 0 ? one(hdr.scl_slope) : hdr.scl_slope # slope of 0 is always wrong
+    return slope, hdr.scl_inter
 end
 
 # The slope and intercept that bring the stored phase to [-π;π], unchanged if they already do
