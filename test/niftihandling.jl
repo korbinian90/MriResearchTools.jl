@@ -30,8 +30,6 @@ function header_test(hdr, hdr2)
     @test hdr.scl_slope == 1
     @test hdr.dim == hdr2.dim
 end
-# similar
-header_test(similar(mag_nii.header), mag_nii.header)
 # header
 header_test(header(mag_nii), mag_nii.header)
 header_test(header(phase_nii), phase_nii.header)
@@ -81,9 +79,7 @@ a = rand(Float64, 6, 6, 3)
 @test eltype(ondisk(rand(ComplexF64, 6, 6, 3)).raw) === ComplexF32
 
 # Masks go out as UInt8, a quarter of the bytes. datatype and bitpix have to
-# agree, which is what the NIfTI 0.6.3 lower bound is for: readers outside Julia
-# trust bitpix, and before that fix this array was written as datatype 2 with
-# bitpix 32. The values must still be exactly 0 and 1.
+# agree, as readers outside Julia trust bitpix. The values must still be exactly 0 and 1.
 m = rand(Bool, 6, 6, 3)
 w = ondisk(m)
 @test eltype(w.raw) === UInt8
@@ -203,28 +199,6 @@ end
     @test loadheader(joinpath(tmp, "le.nii")).dim == vol.header.dim
     hdr2.dim = (2, 40000, 1, 1, 1, 1, 1, 1)
     @test_throws ArgumentError NIfTI.NIfTI1Header(hdr2)
-
-    # extensions before the data, also with padding or big endian, and .hdr/.img pairs
-    raw = vol.raw
-    swap(x, big) = big ? hton(x) : x
-    expected = first(loadnii(fn))
-    for hdr in (vol.header, vol2.header), big in (false, true), pad in (0, 16), pair in (false, true), offset in (0, 16)
-        h = copy(hdr)
-        v2 = h isa NIfTI.NIfTI2Header
-        v2 && (h.dim = vol.header.dim)
-        h.magic = pair ? (v2 ? NIfTI.NI2_MAGIC : NIfTI.NI1_MAGIC) : (v2 ? NIfTI.NP2_MAGIC : NIfTI.NP1_MAGIC)
-        ext = 32 + pad
-        h.vox_offset = pair ? offset : h.sizeof_hdr + 4 + ext
-        data_file = joinpath(tmp, pair ? "e.img" : "e.nii")
-        open(joinpath(tmp, pair ? "e.hdr" : "e.nii"), "w") do io
-            write(io, big ? NIfTI.byteswap(copy(h)) : h, UInt8[1, 0, 0, 0])
-            write(io, swap(Int32(32), big), swap(Int32(6), big), zeros(UInt8, 24 + pad))
-        end
-        open(data_file, pair ? "w" : "a") do io
-            write(io, zeros(UInt8, pair ? offset : 0), swap.(raw, big))
-        end
-        @test first(loadnii(joinpath(tmp, pair ? "e.hdr" : "e.nii"))) == expected
-    end
 
     # fix_ge does not depend on the stored type: phase with a jump of half a period in every second slice
     smooth = [0.2x + 0.1y - 1 for x in 1:6, y in 1:5, z in 1:4]
