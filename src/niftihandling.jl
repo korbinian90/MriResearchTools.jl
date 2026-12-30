@@ -23,7 +23,7 @@ function readphase(filename; rescale=true, fix_ge=false, keyargs...)
         # half a period is not an integer, and the shifted values do not fit in every integer type
         phase = NIVolume(phase.header, phase.extensions, Float32.(phase.raw))
         fix_ge_phase!(phase.raw)
-        phase.header.scl_slope = -phase.header.scl_slope # phase is inverted
+        phase.header.scl_slope, phase.header.scl_inter = -slope, -inter # phase is inverted
     end
     return phase
 end
@@ -55,13 +55,13 @@ _every_second_slice(phase::AbstractArray{<:Any,4}) = view(phase, :, :, 2:2:size(
 _every_second_slice(phase::AbstractArray{<:Any,5}) = view(phase, :, :, 2:2:size(phase, 3), :, :)
 _every_second_slice(phase) = selectdim(phase, 3, 2:2:size(phase, 3))
 
-# Add pi to every second slice
+# Add half a period to every second slice and wrap it back to the range of the phase
 function fix_ge_phase!(phase::AbstractArray{<:AbstractFloat})
     minp, maxp = approxextrema(phase)
-    pi = (maxp - minp) / 2
+    period, middle = maxp - minp, (minp + maxp) / 2
     every_second_slice = _every_second_slice(phase)
     for I in eachindex(every_second_slice)
-        every_second_slice[I] = rem(every_second_slice[I] + pi, 2pi, RoundNearest)
+        every_second_slice[I] = middle + rem(every_second_slice[I] - minp, period, RoundNearest)
     end
     return phase
 end
@@ -85,6 +85,13 @@ function readmag(fn; rescale=false, keyargs...)
     return mag
 end
 
+function Base.similar(header::NIfTI.NIfTIHeader)
+    hdr = copy(header)
+    hdr.scl_inter = 0
+    hdr.scl_slope = 1
+    return hdr
+end
+
 """
     header(v::NIVolume)
 
@@ -97,12 +104,7 @@ julia> hdr = header(vol)
 julia> savenii(vol .+ 10, "vol10.nii"; header=hdr)
 ```
 """
-function header(v::NIVolume)
-    hdr = copy(v.header)
-    hdr.scl_inter = 0
-    hdr.scl_slope = 1
-    return hdr
-end
+header(v::NIVolume) = similar(v.header)
 
 function savenii(image, name, writedir, header=nothing; kwargs...)
     if isnothing(writedir) return end

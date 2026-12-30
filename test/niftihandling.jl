@@ -30,6 +30,8 @@ function header_test(hdr, hdr2)
     @test hdr.scl_slope == 1
     @test hdr.dim == hdr2.dim
 end
+# similar
+header_test(similar(mag_nii.header), mag_nii.header)
 # header
 header_test(header(mag_nii), mag_nii.header)
 header_test(header(phase_nii), phase_nii.header)
@@ -213,6 +215,7 @@ end
             # the fixed phase is inverted
             difference = rem2pi.(-fixed .- smooth, RoundNearest)
             offset = difference[3,1,1]
+            @test all(abs.(fixed) .<= pi + 3step)
             @test all(abs.(rem2pi.(difference[3:end,:,:] .- offset, RoundNearest)) .<= 3step)
         end
     end

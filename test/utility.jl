@@ -70,10 +70,10 @@ end
 @testitem "Aqua" begin
     using Aqua
     # piracies is off, and it is a real finding rather than a false positive:
-    # copy and similar are defined here on NIfTI's headers
-    # (niftihandling.jl). They are long-standing
-    # conveniences this package deliberately owns, so the check is disabled
-    # rather than suppressed one by one - revisit if they ever move upstream.
+    # similar is defined here on NIfTI's headers
+    # (niftihandling.jl). It is a long-standing
+    # convenience this package deliberately owns, so the check is disabled
+    # rather than suppressed - revisit if it ever moves upstream.
     # persistent_tasks needs a far longer window than the 5s default: it waits
     # for a subprocess that loaded the package to exit, and loading this one
     # costs whatever precompilation costs on the runner. 60 was not enough
