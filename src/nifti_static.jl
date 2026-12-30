@@ -60,7 +60,7 @@ function loadphase(filename; rescale=true, fix_ge=false)
         end
         if fix_ge
             fix_ge_phase!(raw)
-            slope = -slope # phase is inverted
+            slope, inter = -slope, -inter # phase is inverted
         end
         _scale!(raw, slope, inter)
     end
