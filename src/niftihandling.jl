@@ -14,27 +14,40 @@ $(@doc niread)
 """
 function readphase(filename; rescale=true, fix_ge=false, keyargs...)
     phase = niread(filename; keyargs...)
-    if phase.header.scl_slope == 0 # slope of 0 is always wrong
-        phase.header.scl_slope = 1
-    end
+    slope, inter = _slope_inter(phase.header)
     if rescale
-        minp, maxp = Float32.(approxextrema(phase))
-        if !isapprox(maxp - minp, 2π; atol=0.1) # rescaling required
-            minp, maxp = Float32.(approxextrema(phase.raw))
-            if isapprox(maxp - minp, 2π; atol=0.1) # no rescaling required, but header wrong
-                phase.header.scl_slope = 1
-                phase.header.scl_inter = 0
-            else # rescaling
-                phase.header.scl_slope = 2pi / (maxp - minp)
-                phase.header.scl_inter = -pi - minp * phase.header.scl_slope
-            end
-        end
+        slope, inter = _phase_scaling(phase.raw, slope, inter)
     end
+    phase.header.scl_slope, phase.header.scl_inter = slope, inter
     if fix_ge
+        # half a period is not an integer, and the shifted values do not fit in every integer type
+        phase = NIVolume(phase.header, phase.extensions, Float32.(phase.raw))
         fix_ge_phase!(phase.raw)
-        phase.header.scl_slope = -phase.header.scl_slope # phase is inverted
+        phase.header.scl_slope, phase.header.scl_inter = -slope, -inter # phase is inverted
     end
     return phase
+end
+
+function _slope_inter(hdr)
+    slope = hdr.scl_slope == 0 ? one(hdr.scl_slope) : hdr.scl_slope # slope of 0 is always wrong
+    return slope, hdr.scl_inter
+end
+
+# The slope and intercept that bring the stored phase to [-π;π], unchanged if they already do
+function _phase_scaling(raw, slope, inter)
+    minr, maxr = Float32.(approxextrema(raw))
+    is_period(range) = isapprox(range, 2π; atol=0.1)
+    is_period(abs((maxr - minr) * slope)) && return slope, inter
+    is_period(maxr - minr) && return 1f0, 0f0 # the stored values are fine, but the header is wrong
+    slope = Float32(2pi / (maxr - minr))
+    return slope, Float32(-pi - minr * slope)
+end
+
+# The slope and intercept that bring the stored magnitude to [0;1]
+function _mag_scaling(raw)
+    mini, maxi = Float32.(approxextrema(raw))
+    slope = 1 / (maxi - mini)
+    return slope, -mini * slope
 end
 
 _every_second_slice(phase::AbstractArray{<:Any,3}) = view(phase, :, :, 2:2:size(phase, 3))
@@ -42,17 +55,13 @@ _every_second_slice(phase::AbstractArray{<:Any,4}) = view(phase, :, :, 2:2:size(
 _every_second_slice(phase::AbstractArray{<:Any,5}) = view(phase, :, :, 2:2:size(phase, 3), :, :)
 _every_second_slice(phase) = selectdim(phase, 3, 2:2:size(phase, 3))
 
-# Add pi to every second slice
-function fix_ge_phase!(phase::AbstractArray{T}) where T
+# Add half a period to every second slice and wrap it back to the range of the phase
+function fix_ge_phase!(phase::AbstractArray{<:AbstractFloat})
     minp, maxp = approxextrema(phase)
-    if T <: Integer
-        pi = round(T, (maxp - minp) / 2)
-    else
-        pi = (maxp - minp) / 2
-    end
+    period, middle = maxp - minp, (minp + maxp) / 2
     every_second_slice = _every_second_slice(phase)
     for I in eachindex(every_second_slice)
-        every_second_slice[I] = rem(every_second_slice[I] + pi, 2pi, RoundNearest)
+        every_second_slice[I] = middle + rem(every_second_slice[I] - minp, period, RoundNearest)
     end
     return phase
 end
@@ -72,14 +81,7 @@ $(@doc niread)
 """
 function readmag(fn; rescale=false, keyargs...)
     mag = niread(fn; keyargs...)
-    if mag.header.scl_slope == 0
-        mag.header.scl_slope = 1
-    end
-    if rescale
-        mini, maxi = Float32.(approxextrema(mag.raw))
-        mag.header.scl_slope = 1 / (maxi - mini)
-        mag.header.scl_inter = - mini * mag.header.scl_slope
-    end
+    mag.header.scl_slope, mag.header.scl_inter = rescale ? _mag_scaling(mag.raw) : _slope_inter(mag.header)
     return mag
 end
 
@@ -122,10 +124,8 @@ for no less information, and an algorithm that needs Float64 internally should
 narrow here rather than compute in Float32. Pass `datatype=nothing` to write the
 array's own element type unchanged, or any type to force it.
 
-Note that integer element types are promoted to `Float32` by that default, on
-purpose: NIfTI.jl 0.6.2 writes a wrong `bitpix` for every integer width other
-than 32 bits, so a `UInt8` mask would get a header contradicting itself. Pass
-`datatype=UInt8` to write it anyway.
+Integers are written as `Float32` too, and masks (`Bool`) as `UInt8`. Pass
+`datatype=UInt8`, for example, to write integers.
 
 Warning: MRIcro can only open images with types Int32, Int64, Float32, Float64
 
@@ -144,7 +144,7 @@ function savenii(image::AbstractArray, filepath; header=nothing, datatype=defaul
         mkpath(dir)
     end
     if header === nothing
-        _niwrite(filepath, NIVolume(to_output_type(image, datatype); kwargs...))
+        niwrite(filepath, NIVolume(to_output_type(image, datatype); kwargs...))
     else
         isempty(kwargs) || throw(ArgumentError("keyword arguments cannot be combined with a header"))
         _write_as(filepath, header, image, datatype)
@@ -152,19 +152,13 @@ function savenii(image::AbstractArray, filepath; header=nothing, datatype=defaul
     return filepath
 end
 
-# As a plain array: a volume inside a volume is written with a second header in the data
-savenii(image::NIVolume, filepath; kwargs...) = savenii(collect(image), filepath; kwargs...)
-
 # The on-disk NIfTI datatype comes from the eltype of the array handed to
 # niwrite and from nothing else - a header passed as `header=` has its datatype
-# and bitpix discarded by NIfTI.jl's niupdate - so converting the array is the
+# and bitpix replaced by NIfTI.jl - so converting the array is the
 # only way to control it. This is the one function every package in the family
 # writes through, which is why the rule lives here.
 #
-# Masks go out as UInt8, one byte per voxel instead of four. This needs NIfTI
-# 0.6.3: before it, bitpix came from the scaled type rather than the stored one,
-# so a UInt8 array was written as datatype 2 with bitpix 32 and any reader
-# outside Julia that trusts bitpix got it wrong.
+# Masks go out as UInt8, which other programs can read, unlike one bit per voxel.
 """
     default_output_type(T)
 

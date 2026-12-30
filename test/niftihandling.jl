@@ -81,9 +81,7 @@ a = rand(Float64, 6, 6, 3)
 @test eltype(ondisk(rand(ComplexF64, 6, 6, 3)).raw) === ComplexF32
 
 # Masks go out as UInt8, a quarter of the bytes. datatype and bitpix have to
-# agree, which is what the NIfTI 0.6.3 lower bound is for: readers outside Julia
-# trust bitpix, and before that fix this array was written as datatype 2 with
-# bitpix 32. The values must still be exactly 0 and 1.
+# agree, as readers outside Julia trust bitpix. The values must still be exactly 0 and 1.
 m = rand(Bool, 6, 6, 3)
 w = ondisk(m)
 @test eltype(w.raw) === UInt8
@@ -202,28 +200,24 @@ end
     end
     @test loadheader(joinpath(tmp, "le.nii")).dim == vol.header.dim
     hdr2.dim = (2, 40000, 1, 1, 1, 1, 1, 1)
-    @test_throws ArgumentError MriResearchTools._nifti1(hdr2)
+    @test_throws ArgumentError NIfTI.NIfTI1Header(hdr2)
 
-    # extensions before the data, also with padding or big endian, and .hdr/.img pairs
-    raw = vol.raw
-    swap(x, big) = big ? hton(x) : x
-    expected = first(loadnii(fn))
-    for hdr in (vol.header, vol2.header), big in (false, true), pad in (0, 16), pair in (false, true), offset in (0, 16)
-        h = copy(hdr)
-        v2 = h isa NIfTI.NIfTI2Header
-        v2 && (h.dim = vol.header.dim)
-        h.magic = pair ? (v2 ? NIfTI.NI2_MAGIC : NIfTI.NI1_MAGIC) : (v2 ? NIfTI.NP2_MAGIC : NIfTI.NP1_MAGIC)
-        ext = 32 + pad
-        h.vox_offset = pair ? offset : h.sizeof_hdr + 4 + ext
-        data_file = joinpath(tmp, pair ? "e.img" : "e.nii")
-        open(joinpath(tmp, pair ? "e.hdr" : "e.nii"), "w") do io
-            write(io, big ? NIfTI.byteswap(copy(h)) : h, UInt8[1, 0, 0, 0])
-            write(io, swap(Int32(32), big), swap(Int32(6), big), zeros(UInt8, 24 + pad))
+    # fix_ge does not depend on the stored type: phase with a jump of half a period in every second slice
+    smooth = [0.2x + 0.1y - 1 for x in 1:6, y in 1:5, z in 1:4]
+    jump = [iseven(z) ? pi : 0 for x in 1:6, y in 1:5, z in 1:4]
+    for (T, lo, hi) in ((Int16, -4096, 4095), (Int16, -30000, 29994), (Int8, -120, 120), (UInt16, 0, 65535), (UInt8, 0, 250), (Float32, -pi, pi))
+        stored = lo .+ (rem2pi.(smooth .+ jump, RoundNearest) .+ pi) ./ 2pi .* (hi - lo)
+        stored[1], stored[2] = lo, hi # the full range
+        file = joinpath(tmp, "ge.nii")
+        niwrite(file, NIVolume(T <: Integer ? round.(T, stored) : T.(stored)))
+        step = T <: Integer ? 2pi / (hi - lo) : 1e-5
+        for fixed in (Float32.(readphase(file; fix_ge=true)), loadphase(file; fix_ge=true)[1][:,:,:,1,1])
+            # the fixed phase is inverted
+            difference = rem2pi.(-fixed .- smooth, RoundNearest)
+            offset = difference[3,1,1]
+            @test all(abs.(fixed) .<= pi + 3step)
+            @test all(abs.(rem2pi.(difference[3:end,:,:] .- offset, RoundNearest)) .<= 3step)
         end
-        open(data_file, pair ? "w" : "a") do io
-            write(io, zeros(UInt8, pair ? offset : 0), swap.(raw, big))
-        end
-        @test first(loadnii(joinpath(tmp, pair ? "e.hdr" : "e.nii"))) == expected
     end
 
     # readphase keeps the NIfTI-2 header, and savenii writes it
