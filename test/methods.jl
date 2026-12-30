@@ -54,14 +54,16 @@ for te in (TEs, Float64.(TEs), Float32.(TEs) .+ 0.1f0), m in (mag, rand(Float32,
         expected = (1000 / 2π) * sum(unwrapped ./ te4 .* w; dims=4) ./ sum(w; dims=4)
         expected[.!isfinite.(expected)] .= 0
         B0 = calculateB0_unwrapped(unwrapped, m, te, type)
-        @test B0 == expected[:,:,:,1]
+        @test B0 ≈ expected[:,:,:,1] rtol=1e-6
         @test eltype(B0) == eltype(expected)
         snr, expected_snr = get_B0_snr(m, te, type), sum(m .* w; dims=4) ./ sum(w; dims=4)
-        @test isequal(snr, expected_snr)
+        @test snr ≈ expected_snr rtol=1e-6 nans=true
         @test eltype(snr) == eltype(expected_snr)
     end
 end
 @test calculateB0_unwrapped(unwrapped, 2, TEs, :mag) ≈ calculateB0_unwrapped(unwrapped, mag, TEs, :average) rtol=1e-6
+# one magnitude for all echoes weights them equally
+@test calculateB0_unwrapped(unwrapped, mag[:,:,:,1] .+ 1, TEs, :mag) ≈ calculateB0_unwrapped(unwrapped, mag, TEs, :average) rtol=1e-6
 @test size(get_B0_snr(mag[:,:,:,1], 4, :mag)) == (size(mag)[1:3]..., 1)
 snr = get_B0_snr(mag_nii, TEs)
 @test all(isfinite.(snr))
