@@ -16,10 +16,11 @@ Base.@constprop :aggressive calculateB0_unwrapped(unwrapped_phase, mag, TEs, typ
 function calculateB0_unwrapped(unwrapped_phase, mag, TEs, type::Val)
     TEs = to_dim(TEs, Val(4))
     weight = _B0_weight(type)
+    mag = _needs_mag(type) ? mag : 1
     # B0 = 1000/2π * Σ(phase/TE * weight) / Σ(weight), summed over the echoes
     weighted_sum = _sum_echoes((phase, m, TE) -> phase / TE * weight(m, TE), unwrapped_phase, mag, TEs)
     sum_of_weights = _sum_echoes(weight, mag, TEs)
-    B0 = (1000 / 2π) * weighted_sum ./ sum_of_weights
+    B0 = (1000 / 2π) .* weighted_sum ./ sum_of_weights
     B0[.!isfinite.(B0)] .= 0
     return _drop_echo_dim(B0)
 end
@@ -41,10 +42,14 @@ _B0_weight(::Val{:mag}) = (mag, TE) -> mag
 _B0_weight(::Val{:simulated_mag}) = (mag, TE) -> exp(-TE / 20) * TE
 _B0_weight(::Val{type}) where type = error("The phase weighting option '$type' is not defined!")
 
+_needs_mag(::Union{Val{:phase_snr}, Val{:phase_var}, Val{:mag}}) = true
+_needs_mag(::Val) = false
+
 # sum(f.(arrays...); dims=4) without storing the values of all echoes
 function _sum_echoes(f::F, arrays::Vararg{Any,N}) where {F,N}
     values = Broadcast.instantiate(Broadcast.broadcasted(f, arrays...))
     T = Broadcast.combine_eltypes(f, values.args)
+    isconcretetype(T) || return sum(Broadcast.materialize(values); dims=4)
     return sum(values; dims=4, init=sum(T[])) # the empty sum is the zero of the result type
 end
 

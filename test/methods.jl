@@ -46,6 +46,8 @@ mag = Float32.(mag_nii)
 B05 = calculateB0_unwrapped(cat(unwrapped, unwrapped; dims=5), cat(mag, mag; dims=5), TEs)
 @test size(B05) == (size(unwrapped)[1:3]..., 2)
 @test B05[:,:,:,2] == calculateB0_unwrapped(unwrapped, mag, TEs)
+max_abs(x) = maximum(abs, filter(!isnan, x); init=0.0)
+same(x, y) = size(x) == size(y) && isnan.(x) == isnan.(y) && max_abs(x - y) <= 1e-6max_abs(y)
 # the same values as the formula, also for integer echo times and one magnitude value per echo
 for te in (TEs, Float64.(TEs), Float32.(TEs) .+ 0.1f0), m in (mag, rand(Float32, 1, 1, 1, length(TEs)), fill(Int16(15000), size(mag)), mag .> 100)
     te4 = reshape(te, 1, 1, 1, :)
@@ -54,14 +56,19 @@ for te in (TEs, Float64.(TEs), Float32.(TEs) .+ 0.1f0), m in (mag, rand(Float32,
         expected = (1000 / 2π) * sum(unwrapped ./ te4 .* w; dims=4) ./ sum(w; dims=4)
         expected[.!isfinite.(expected)] .= 0
         B0 = calculateB0_unwrapped(unwrapped, m, te, type)
-        @test B0 ≈ expected[:,:,:,1] rtol=1e-6
+        @test same(B0, expected[:,:,:,1])
         @test eltype(B0) == eltype(expected)
         snr, expected_snr = get_B0_snr(m, te, type), sum(m .* w; dims=4) ./ sum(w; dims=4)
-        @test snr ≈ expected_snr rtol=1e-6 nans=true
+        @test same(snr, expected_snr)
         @test eltype(snr) == eltype(expected_snr)
     end
 end
 @test calculateB0_unwrapped(unwrapped, 2, TEs, :mag) ≈ calculateB0_unwrapped(unwrapped, mag, TEs, :average) rtol=1e-6
+# the magnitude is not used by these weightings
+for type in (:average, :TEs, :simulated_mag), m in (nothing, Float32[])
+    @test calculateB0_unwrapped(unwrapped, m, TEs, type) == calculateB0_unwrapped(unwrapped, mag, TEs, type)
+end
+@test calculateB0_unwrapped(unwrapped, mag, Any[TEs...]) ≈ calculateB0_unwrapped(unwrapped, mag, TEs)
 # one magnitude for all echoes weights them equally
 @test calculateB0_unwrapped(unwrapped, mag[:,:,:,1] .+ 1, TEs, :mag) ≈ calculateB0_unwrapped(unwrapped, mag, TEs, :average) rtol=1e-6
 @test size(get_B0_snr(mag[:,:,:,1], 4, :mag)) == (size(mag)[1:3]..., 1)
